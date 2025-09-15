@@ -1,122 +1,280 @@
-"use client"
+"use client";
 
-import { Card } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { MapPin, Navigation, Mountain, X } from "lucide-react"
-import { useState } from "react"
+import React, { useEffect, useRef, useState } from "react";
+import { MapContainer, TileLayer, useMap } from "react-leaflet";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import "leaflet.markercluster";
+import "leaflet-control-geocoder";
 
-interface Location {
-  id: number
-  name: string
-  description: string
-  coordinates: string
-  x: number
-  y: number
+import { Card } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { X } from "lucide-react";
+
+// Fix Leaflet marker icon paths
+delete (L.Icon.Default.prototype as any)._getIconUrl;
+L.Icon.Default.mergeOptions({
+  iconRetinaUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon-2x.png",
+  iconUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-icon.png",
+  shadowUrl: "https://unpkg.com/leaflet@1.9.4/dist/images/marker-shadow.png",
+});
+
+// ------------------ Types ------------------
+type LatLng = [number, number];
+
+interface Monastery {
+  id: number;
+  name: string;
+  desc: string;
+  visiting: string;
+  link: string;
+  img: string;
+  coordinates: LatLng;
 }
 
-const locations: Location[] = [
-  {
+interface Festival {
+  id: number;
+  name: string;
+  date: string;
+  coordinates: LatLng;
+  img: string;
+}
+// Example monastery data
+const monasteries = [
+    {
     id: 1,
-    name: "Rumtek",
-    description: "Seat of the Karma Kagyu lineage with exquisite thangka galleries.",
-    coordinates: "27.333, 88.613",
-    x: 45,
-    y: 30,
+    name: "Rumtek Monastery",
+    town: "Gangtok",
+    desc: "Seat-in-exile of the Karmapa, near Gangtok.",
+    visiting: "Open: 9 AM – 6 PM",
+    link: "https://rumtek.org/",
+    img: "/beautiful-himalayan-monastery-with-golden-roofs-an.jpg",
+    coordinates: [27.3258, 88.6012],
   },
   {
     id: 2,
-    name: "Pemayangtse",
-    description: "Home to the famed wooden 'Zangdok Palri' model and murals.",
-    coordinates: "27.305, 88.236",
-    x: 25,
-    y: 45,
+    name: "Pemayangtse Monastery",
+    town: "Pelling",
+    desc: "Historic Nyingma monastery near Pelling.",
+    visiting: "Open: 9 AM – 5 PM",
+    link: "https://www.sikkimstdc.com/",
+    img: "/ancient-tibetan-monastery-interior-with-wooden-scu.jpg",
+    coordinates: [27.30453, 88.25204],
   },
   {
     id: 3,
-    name: "Tashiding",
-    description: "Pilgrimage site known for Bumchu's sacred water ritual.",
-    coordinates: "27.274, 88.287",
-    x: 35,
-    y: 65,
+    name: "Tashiding Monastery",
+    town: "Tashiding",
+    desc: "Pilgrimage site known for Bumchu's sacred water ritual.",
+    visiting: "Open: 8 AM – 5 PM",
+    link: "https://www.sikkimtourism.gov.in/",
+    img: "https://upload.wikimedia.org/wikipedia/commons/f/f7/Tashiding_Monastery_Sikkim.jpg",
+    coordinates: [27.274, 88.287],
   },
-]
+  {
+    id: 4,
+    name: "Enchey Monastery",
+    town: "Gangtok",
+    desc: "A 200-year-old monastery with rich murals and ceremonies.",
+    visiting: "Open: 9 AM – 6 PM",
+    link: "https://www.sikkimtourism.gov.in/",
+    img: "https://upload.wikimedia.org/wikipedia/commons/2/29/Enchey_Monastery_Gangtok.jpg",
+    coordinates: [27.3381, 88.6132],
+  },
+  {
+    id: 5,
+    name: "Ralang Monastery",
+    town: "Ralang",
+    desc: "Known for its stunning architecture and prayer halls.",
+    visiting: "Open: 8 AM – 5 PM",
+    link: "https://www.sikkimtourism.gov.in/",
+    img: "https://upload.wikimedia.org/wikipedia/commons/7/7f/Ralang_Monastery.jpg",
+    coordinates: [27.1675, 88.6622],
+  },
+  {
+    id: 6,
+    name: "Phodong Monastery",
+    town: "Phodong",
+    desc: "Seat of the Nyingma sect with rich cultural heritage.",
+    visiting: "Open: 9 AM – 5 PM",
+    link: "https://www.sikkimtourism.gov.in/",
+    img: "https://upload.wikimedia.org/wikipedia/commons/a/ab/Phodong_Monastery_Sikkim.jpg",
+    coordinates: [27.428, 88.613],
+  },
+];
 
-export function InteractiveMap() {
-  const [selectedLocation, setSelectedLocation] = useState<Location | null>(null)
+
+
+// Layer for markers with clustering
+function MonasteriesLayer({ data, onSelect }: { data: typeof monasteries; onSelect: (item: any) => void }) {
+  const map = useMap();
+  const clusterRef = useRef<L.MarkerClusterGroup | null>(null);
+
+  useEffect(() => {
+    if (!map) return;
+
+    if (clusterRef.current) {
+      clusterRef.current.remove();
+      clusterRef.current = null;
+    }
+
+    const markers = L.markerClusterGroup();
+
+    data.forEach((m) => {
+      // Make sure coordinates are [lat, lng]
+      const coords: [number, number] = [m.coordinates[0], m.coordinates[1]];
+      const marker = L.marker(coords); // explicit type
+
+      // ✅ Bind hover tooltip
+      const tooltipHtml = `
+        <div class="text-center max-w-xs">
+          <h3 class="font-bold text-sm mb-1">${m.name}</h3>
+          <img src="${m.img}" alt="${m.name}" class="w-24 h-16 object-cover rounded mb-1"/>
+          <p class="text-xs mb-1">${m.desc}</p>
+          <p class="text-xs font-semibold">${m.visiting}</p>
+          <p class="text-xs text-gray-600">${m.town || ""}</p>
+        </div>
+      `;
+      marker.bindTooltip(tooltipHtml, {
+        direction: "top",
+        offset: [0, -10],
+        className: "custom-tooltip", // optional for Tailwind styling
+        permanent: false, // shows only on hover
+      });
+
+      // Click opens your Shadcn card
+      marker.on("click", () => onSelect(m));
+
+      markers.addLayer(marker);
+    });
+
+
+
+    markers.addTo(map);
+    clusterRef.current = markers;
+
+    // Fit bounds
+    try {
+      const bounds = markers.getBounds();
+      if (bounds.isValid()) map.fitBounds(bounds.pad(0.25));
+    } catch {
+      map.setView([27.35, 88.45], 9);
+    }
+
+    // Search control
+    
+    const geocoder = (L.Control as any).geocoder({ defaultMarkGeocode: false })
+      .on("markgeocode", function (e: any) {
+        const bbox = e.geocode.bbox;
+        map.fitBounds(bbox);
+      })
+      .addTo(map);
+
+    return () => {
+      if (clusterRef.current) {
+        clusterRef.current.remove();
+        clusterRef.current = null;
+      }
+      map.removeControl(geocoder);
+    };
+  }, [map, data, onSelect]);
+
+  return null;
+}
+
+export default function InteractiveMap({ height = "80vh" }: { height?: string }) {
+  const [selected, setSelected] = useState<any | null>(null);
+  const mapRef = useRef<L.Map | null>(null);
 
   return (
-    <div className="space-y-6">
-      <div className="text-center mb-8">
-        <div className="flex items-center justify-center gap-3 mb-4">
-          <Mountain className="w-8 h-8 text-primary" />
-          <h2 className="text-3xl font-bold text-foreground">Interactive Map</h2>
-        </div>
-        <p className="text-muted-foreground max-w-2xl mx-auto">Pan & zoom around Sikkim. Click a spot to see popups.</p>
-      </div>
+    <div className="relative w-full rounded-2xl shadow-lg overflow-hidden" style={{ height }}>
+      <MapContainer
+        center={[27.35, 88.45]}
+        zoom={9}
+        style={{ width: "100%", height: "100%" }}
+        whenCreated={(mapInstance: L.Map) => {
+          mapRef.current = mapInstance;
 
-      <div className="relative">
-        <Card className="p-8 bg-gradient-to-br from-primary/5 to-secondary/5 border-0 shadow-lg">
-          <div className="relative w-full h-96 bg-gradient-to-br from-primary/10 to-secondary/10 rounded-lg overflow-hidden">
-            {/* Map background with better placeholder */}
-            <div className="absolute inset-0 bg-gradient-to-br from-blue-50 to-green-50">
+          // GPX export button
+          const exportButton = new (L.Control.extend({
+            onAdd: function () {
+              const div = L.DomUtil.create(
+                "div",
+                "leaflet-bar p-2 bg-white rounded shadow cursor-pointer"
+              );
+              div.innerHTML = "⬇ GPX";
+              div.onclick = () => {
+                const gpx = `<?xml version="1.0"?><gpx version="1.1" creator="Monastery360"><trk><name>Monastery Route</name><trkseg>${monasteries
+                  .map(
+                    (m) =>
+                      `<trkpt lat="${m.coordinates[0]}" lon="${m.coordinates[1]}"></trkpt>`
+                  )
+                  .join("\n")}</trkseg></trk></gpx>`;
+                const blob = new Blob([gpx], { type: "application/gpx+xml" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "monasteries.gpx";
+                a.click();
+                URL.revokeObjectURL(url);
+              };
+              return div;
+            },
+          }))({ position: "topright" });
+
+          exportButton.addTo(mapInstance);
+        }}
+      >
+        <TileLayer
+          attribution='&copy; <a href="https://www.openstreetmap.org/">OpenStreetMap</a>'
+          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+        />
+        <MonasteriesLayer data={monasteries} onSelect={setSelected} />
+      </MapContainer>
+      {/* Floating card for selected monastery */}
+      {selected && (
+        <Card className="absolute bottom-4 left-4 right-4 p-4 bg-white/95 backdrop-blur-sm border-0 shadow-xl z-[9999] animate-in fade-in slide-in-from-bottom-4 duration-300 max-w-2xl w-auto">
+          <div className="flex flex-col md:flex-row gap-4">
+            {/* Image section */}
+            {selected.img && (
               <img
-                src="/sikkim-mountain-map-with-monasteries-and-valleys.jpg"
-                alt="Sikkim Map"
-                className="w-full h-full object-cover opacity-60"
+                src={selected.img}
+                alt={selected.name}
+                className="rounded-lg w-full md:w-1/2 h-auto object-contain"
               />
-            </div>
+            )}
 
-            {/* Location pins */}
-            {locations.map((location) => (
-              <div
-                key={location.id}
-                className="absolute transform -translate-x-1/2 -translate-y-1/2 cursor-pointer group"
-                style={{ left: `${location.x}%`, top: `${location.y}%` }}
-                onClick={() => setSelectedLocation(location)}
-              >
-                <div className="relative">
-                  <div className="bg-primary text-primary-foreground p-2 rounded-full shadow-lg group-hover:scale-110 transition-transform animate-float">
-                    <MapPin className="w-5 h-5" />
-                  </div>
-                  <div className="absolute top-0 left-0 w-full h-full bg-primary/30 rounded-full animate-ping" />
+            {/* Info section */}
+            <div className="flex-1">
+              <div className="flex justify-between items-start gap-4">
+                <div>
+                  <h3 className="font-bold text-lg mb-1">{selected.name}</h3>
+                  <p className="text-sm text-muted-foreground mb-1">{selected.town}</p>
+                  <p className="text-muted-foreground mb-1">{selected.desc}</p>
+                  <p className="text-sm font-medium">{selected.visiting}</p>
+                  <a
+                    href={selected.link}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-block mt-2 px-3 py-1 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition"
+                  >
+                    More Info
+                  </a>
                 </div>
-
-                {/* Location label */}
-                <div className="absolute top-full left-1/2 transform -translate-x-1/2 mt-2 opacity-0 group-hover:opacity-100 transition-opacity">
-                  <Badge className="bg-white text-primary shadow-lg whitespace-nowrap">{location.name}</Badge>
-                </div>
+                <button
+                  onClick={() => setSelected(null)}
+                  className="text-muted-foreground hover:text-foreground transition-colors p-1"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-            ))}
 
-            {/* Floating navigation hint */}
-            <div className="absolute top-4 right-4 bg-white/90 backdrop-blur-sm p-3 rounded-lg shadow-lg">
-              <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Navigation className="w-4 h-4" />
-                Click pins to explore
-              </div>
+              {/* Coordinates */}
+              <Badge className="mt-3">{selected.coordinates.join(", ")}</Badge>
             </div>
           </div>
         </Card>
-
-        {/* Location popup */}
-        {selectedLocation && (
-          <Card className="absolute top-4 left-4 right-4 p-4 bg-white/95 backdrop-blur-sm border-0 shadow-xl animate-fade-in-up z-10">
-            <div className="flex justify-between items-start">
-              <div>
-                <h3 className="font-bold text-lg text-card-foreground mb-2">{selectedLocation.name}</h3>
-                <p className="text-muted-foreground mb-2">{selectedLocation.description}</p>
-                <p className="text-sm text-muted-foreground">Coords: {selectedLocation.coordinates}</p>
-              </div>
-              <button
-                onClick={() => setSelectedLocation(null)}
-                className="text-muted-foreground hover:text-foreground transition-colors p-1"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          </Card>
-        )}
-      </div>
+      )}
     </div>
-  )
+  );
 }
